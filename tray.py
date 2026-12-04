@@ -27,6 +27,7 @@ class StageTray(QObject):
     stopSoundRequested = Signal()
     quitRequested = Signal()
     lockRequested = Signal()
+    mouseToggled = Signal(bool)
 
     def __init__(self, icon: QIcon, parent: QObject = None) -> None:
         super().__init__(parent)
@@ -59,6 +60,10 @@ class StageTray(QObject):
         lock = QAction(tr("Lock the desk"), menu)
         lock.triggered.connect(self.lockRequested.emit)
         menu.addAction(lock)
+        self.mouse = QAction(tr("Keep the mouse on the desk monitor"), menu)
+        self.mouse.setCheckable(True)
+        self.mouse.toggled.connect(self.mouseToggled.emit)
+        menu.addAction(self.mouse)
         menu.addSeparator()
         leave = QAction(tr("Quit…"), menu)
         leave.triggered.connect(self.quitRequested.emit)
@@ -83,6 +88,12 @@ class StageTray(QObject):
         if self.icon.toolTip() != tip:
             self.icon.setToolTip(tip)
             self.status.setText(text or APP_NAME)
+
+    def set_mouse_held(self, on: bool) -> None:
+        if self.icon is not None and self.mouse.isChecked() != on:
+            self.mouse.blockSignals(True)
+            self.mouse.setChecked(on)
+            self.mouse.blockSignals(False)
 
     def notify(self, title: str, message: str) -> None:
         if self.icon is not None:

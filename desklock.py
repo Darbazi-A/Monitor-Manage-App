@@ -123,6 +123,46 @@ def clip_cursor_to(hwnd: Optional[int]) -> None:
         user32.ClipCursor(ctypes.byref(info.rcMonitor))
 
 
+def monitor_rect(hwnd: int) -> Optional[tuple]:
+    """The monitor this window is on, in the screen's own pixels: (left, top, right, bottom)."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+    user32 = ctypes.WinDLL("user32")
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    if not user32.GetMonitorInfoW(user32.MonitorFromWindow(wintypes.HWND(hwnd), 2), ctypes.byref(info)):
+        return None
+    r = info.rcMonitor
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def current_clip() -> Optional[tuple]:
+    if sys.platform != "win32":
+        return None
+    from ctypes import wintypes
+    rect = wintypes.RECT()
+    if not ctypes.windll.user32.GetClipCursor(ctypes.byref(rect)):
+        return None
+    return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+def clip_cursor_rect(rect: Optional[tuple]) -> None:
+    """Keep the mouse inside this rectangle (None: let it go anywhere)."""
+    if sys.platform != "win32":
+        return
+    from ctypes import wintypes
+    if rect is None:
+        ctypes.windll.user32.ClipCursor(None)
+    else:
+        ctypes.windll.user32.ClipCursor(ctypes.byref(wintypes.RECT(*rect)))
+
+
 LEAVE_IN_FRONT = ("taskmgr.exe", "logonui.exe", "consent.exe")   # Ctrl+Alt+Del's Task Manager, Windows' own
 
 

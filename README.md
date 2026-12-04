@@ -367,6 +367,10 @@ nothing), and the phone remote. It re-checks every second.
 clicker, connected phones and missing files, coloured by how they are; a click
 opens the ready check. **?** shows every keyboard shortcut.
 
+**The mouse held on the desk.** *Mouse: held* in the status bar (also in *Settings → Admin
+& simple desk*, the tray, or Ctrl+Alt+Shift+M) keeps the mouse on the desk monitor, so it
+cannot get lost on the stage screens; a click lets it go. Let go whenever the program closes.
+
 **A macro pad.** Two keys work from whichever program is in front, at any time:
 **Ctrl+Alt+Shift+B** for BLACKOUT and **Ctrl+Alt+Shift+L** to lock the desk (an admin PIN
 must be set). Set a pad's buttons to them; Page Down / Page Up turn the slides as a clicker.

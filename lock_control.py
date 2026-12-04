@@ -11,18 +11,20 @@ from __future__ import annotations
 
 from i18n import tr  # noqa: E402 - the interface's language
 
+import atexit
 import os
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 import access as access_mod
 import desklock as lock_mod
 from config import HALL, ROLE_LABELS, STAGE_ROLES
-from theme import CLR_TEXT, THEME, Icons
+from theme import CLR_ACCENT, CLR_TEXT, THEME, Icons
 
 AUTOLOCK_CHOICES = (0, 5, 10, 15, 30, 60)            # minutes; 0 = never
 IDLE_CHECK_MS = 15_000
+MOUSE_CHECK_MS = 400
 
 
 class LockControl:
@@ -38,9 +40,65 @@ class LockControl:
         self._idle_timer.start(IDLE_CHECK_MS)
         if str(self.settings.value("desk/locked", "false")).lower() == "true" and not os.environ.get("SDC_NO_RELOCK"):
             QTimer.singleShot(1500, lambda: self.lock_desk("restart"))     # it was locked when it went down
+        # The mouse kept on the desk monitor: set again and again, as Windows lets go of it
+        # (Ctrl+Alt+Del, another program taking the mouse, the screen going to sleep).
+        self._mouse_rect = None
+        atexit.register(lock_mod.clip_cursor_rect, None)  # never leave the mouse held after the program
+        self._mouse_timer = QTimer(self)
+        self._mouse_timer.timeout.connect(self._hold_mouse)
+        self._mouse_timer.start(MOUSE_CHECK_MS)
 
     def desk_locked(self) -> bool:
         return self.desk_lock.locked()
+
+    # -- the mouse kept on the desk monitor ------------------------------------------------ #
+    def mouse_held(self) -> bool:
+        return str(self.settings.value("desk/mouse_held", "false")).lower() == "true"
+
+    def set_mouse_held(self, on: bool) -> None:
+        """On: the mouse cannot wander onto the stage screens - it stays on the desk monitor."""
+        self.settings.setValue("desk/mouse_held", "true" if on else "false")
+        if on:
+            self._hold_mouse()
+        elif not self.desk_locked():                 # the lock screen keeps its own hold
+            lock_mod.clip_cursor_rect(None)
+        self._mouse_changed()
+        self.statusBar().showMessage(
+            tr("The mouse stays on this monitor - it cannot wander onto the stage screens.") if on
+            else tr("The mouse can go onto every screen again."), 6000)
+
+    def _hold_mouse(self) -> None:
+        if not self.mouse_held() or self.desk_locked():
+            return
+        if self.isVisible() and not self.isMinimized():
+            self._mouse_rect = lock_mod.monitor_rect(int(self.winId())) or self._mouse_rect
+        if self._mouse_rect and lock_mod.current_clip() != self._mouse_rect:
+            lock_mod.clip_cursor_rect(self._mouse_rect)
+
+    def _mouse_changed(self) -> None:
+        on = self.mouse_held()
+        if hasattr(self, "mouse_chip"):
+            self.mouse_chip.blockSignals(True)
+            self.mouse_chip.setChecked(on)
+            self.mouse_chip.blockSignals(False)
+            self.mouse_chip.setText(tr(" Mouse: held") if on else tr(" Mouse: free"))
+            self.mouse_chip.setIcon(Icons.get("target", CLR_ACCENT if on else CLR_TEXT, 15))
+        if hasattr(self, "mouse_check"):
+            self.mouse_check.blockSignals(True)
+            self.mouse_check.setChecked(on)
+            self.mouse_check.blockSignals(False)
+        self.tray.set_mouse_held(on)
+
+    def _make_mouse_chip(self) -> QPushButton:
+        chip = QPushButton()
+        chip.setFlat(True)
+        chip.setCheckable(True)
+        chip.setToolTip(tr("Keep the mouse on this monitor, so it cannot get lost on the stage screens "
+                           "(Ctrl+Alt+Shift+M from anywhere). Click again to let it go."))
+        chip.toggled.connect(self.set_mouse_held)
+        self.mouse_chip = chip
+        QTimer.singleShot(0, self._mouse_changed)
+        return chip
 
     # -- on and off ------------------------------------------------------------------ #
     def lock_desk(self, source: str = "desk"):
@@ -69,6 +127,7 @@ class LockControl:
             return True, tr("The desk is not locked.")
         self.desk_lock.unlock()
         self.settings.setValue("desk/locked", "false")
+        self._hold_mouse()                           # held on the desk monitor again, if it was
         self._lock_changed()
         if by:
             self.statusBar().showMessage(tr("Unlocked by {0}.").format(by), 10000)
@@ -152,6 +211,12 @@ class LockControl:
         row.addWidget(self.autolock_combo)
         row.addStretch(1)
         box.addLayout(row)
+        self.mouse_check = QCheckBox(tr("Keep the mouse on this monitor - it cannot wander onto the stage screens"))
+        self.mouse_check.setChecked(self.mouse_held())
+        self.mouse_check.setToolTip(tr("Also from the status bar's “Mouse” and with Ctrl+Alt+Shift+M from anywhere. "
+                                       "Kept after the program starts again."))
+        self.mouse_check.toggled.connect(self.set_mouse_held)
+        box.addWidget(self.mouse_check)
         return card
 
     def _make_lock_chip(self) -> QPushButton:

@@ -442,7 +442,8 @@ WM_HOTKEY = 0x0312
 VK_BY_NAME = {"PgDown": 0x22, "PgUp": 0x21}
 # A macro pad by the desk: keys that work whichever program is in front, all the time.
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
-PAD_KEYS = {0xB200: ("blackout", 0x42), 0xB201: ("lock", 0x4C)}      # Ctrl+Alt+Shift+B / +L
+PAD_KEYS = {0xB200: ("blackout", 0x42), 0xB201: ("lock", 0x4C),       # Ctrl+Alt+Shift+B / +L
+            0xB202: ("mouse", 0x4D)}                                    # Ctrl+Alt+Shift+M
 
 
 class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl_mod.CloudControl,
@@ -525,6 +526,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         self.tray.openRequested.connect(self.restore_from_tray)
         self.tray.barRequested.connect(lambda: None if self.desk_locked() else self.shrink_to_bar())
         self.tray.lockRequested.connect(lambda: self.lock_desk("desk"))
+        self.tray.mouseToggled.connect(lambda on: self.set_mouse_held(on))
         self.tray.blackoutRequested.connect(lambda: self._blackout_all())
         self.tray.stopSoundRequested.connect(lambda: self._stop_all_sound())
         self.tray.quitRequested.connect(self._quit_from_tray)
@@ -744,6 +746,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         self.cloud_chip.clicked.connect(lambda: self.open_settings(self._cloud_section))
         self.cloud_chip.hide()
         self.statusBar().addPermanentWidget(self.cloud_chip)
+        self.statusBar().addPermanentWidget(self._make_mouse_chip())
         self.lock_chip = self._make_lock_chip()
         self.statusBar().addPermanentWidget(self.lock_chip)
         self.statusBar().addPermanentWidget(self.health)
@@ -4256,6 +4259,8 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
     def _pad_key(self, action: str) -> None:
         if action == "blackout":
             self._blackout_all()
+        elif action == "mouse":
+            self.set_mouse_held(not self.mouse_held())
         elif action == "lock" and not self.desk_locked():
             ok, said = self.lock_desk("pad")
             if not ok and said:

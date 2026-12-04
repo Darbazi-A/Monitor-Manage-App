@@ -213,6 +213,19 @@ KA = {
     "Names on screen": "სახელები ეკრანზე",
     "Slides (while on screen)": "სლაიდები (ეკრანზე ყოფნისას)",
     "muted": "დადუმებული",
+    "The mouse stays on this monitor - it cannot wander onto the stage screens.":
+        "მაუსი ამ მონიტორზე რჩება - სცენის ეკრანებზე ვეღარ გადავა.",
+    "The mouse can go onto every screen again.": "მაუსი ისევ ყველა ეკრანზე გადადის.",
+    " Mouse: held": " მაუსი: დაჭერილი",
+    " Mouse: free": " მაუსი: თავისუფალი",
+    "Keep the mouse on this monitor, so it cannot get lost on the stage screens (Ctrl+Alt+Shift+M from anywhere). Click again to let it go.":
+        "მაუსი ამ მონიტორზე დარჩეს, რომ სცენის ეკრანებზე არ დაიკარგოს (Ctrl+Alt+Shift+M ნებისმიერი ადგილიდან). ხელახლა დაჭერით თავისუფლდება.",
+    "Keep the mouse on this monitor - it cannot wander onto the stage screens":
+        "მაუსი ამ მონიტორზე დარჩეს - სცენის ეკრანებზე ვეღარ გადავა",
+    "Also from the status bar's “Mouse” and with Ctrl+Alt+Shift+M from anywhere. Kept after the program starts again.":
+        "ასევე ქვედა ზოლის „მაუსი“-თ და Ctrl+Alt+Shift+M-ით ნებისმიერი ადგილიდან. პროგრამის ხელახლა გახსნის შემდეგაც რჩება.",
+    "Keep the mouse on the desk monitor": "მაუსი მართვის მონიტორზე დარჩეს",
+    "keep the mouse on the desk monitor, or let it go": "მაუსის დაჭერა მართვის მონიტორზე, ან გათავისუფლება",
     "▦\nAll": "▦\nყველა",
     "▦\nAll {0}": "▦\nყველა {0}",
     "Every preset in a big grid, with a search and groups (Ctrl+P)":

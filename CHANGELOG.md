@@ -3,6 +3,14 @@
 Every version of Stage Display Controller. The installer for each is on the
 [Releases](../../releases) page.
 
+## 1.4.4 — 2026-12-04 · The mouse stays on the desk
+
+- **Mouse: held** in the status bar (or *Settings → Admin & simple desk*, the icon by the clock,
+  or **Ctrl+Alt+Shift+M** from anywhere) keeps the mouse on the desk monitor: it cannot wander
+  onto the stage screens and get lost there during a rehearsal. A click lets it go again.
+  It stays on after the program starts again, gives way to the desk lock, and is let go
+  whenever the program closes.
+
 ## 1.4.3 — 2026-11-27 · Presets at a glance
 
 - **▦ All** at the start of the presets row (or **Ctrl+P**) opens every preset at once, as big
