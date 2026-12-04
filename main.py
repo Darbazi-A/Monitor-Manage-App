@@ -658,6 +658,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         self.tabs.addTab(self.dj_page, tr('  DJ  '), scroll=False)   # the DJ desk sizes itself
         # "&&" because a single & would be swallowed as a keyboard mnemonic.
         self.screens_page = self._build_screens_tab()
+        QTimer.singleShot(0, self._refresh_card_aspects)    # the previews take the screens' shapes
         self.tabs.addTab(self.screens_page, tr('  Settings  '))
         self.simple_page = self._build_simple_page()
         self.tabs.addTab(self.simple_page, tr('  Stage  '))
@@ -779,7 +780,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         left = QVBoxLayout()
         left.setSpacing(2)
         # A wall clock the operator can glance at without leaving the app.
-        self.clock = QLabel()
+        self.clock = tabular_label(QLabel())
         self.clock.setObjectName("clock")
         self.clock.setToolTip(tr('Current time'))
         left.addWidget(self.clock)
@@ -846,12 +847,15 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         self.open_btn.clicked.connect(self._apply_routing)
         bottom_row.addWidget(self.open_btn)
 
-        blackout = QPushButton(tr('  BLACKOUT'))
+        # A stray click in a hurry must not black the hall out: one click arms it, a second acts.
+        # (The B key, the macro pad and the phone stay instant.)
+        blackout = desk_mod.ConfirmButton(tr('  BLACKOUT'), tr('  Click again: BLACKOUT'))
         blackout.setObjectName("danger")
         blackout.setIcon(Icons.get("power", CLR_DANGER, 16))
-        blackout.setMinimumWidth(150)
-        blackout.setToolTip(tr('Instantly clear every stage screen to black  (B)'))
-        blackout.clicked.connect(self._blackout_all)
+        blackout.setMinimumWidth(190)
+        blackout.setMinimumHeight(38)
+        blackout.setToolTip(tr('Clear every stage screen to black - click twice to confirm  (B: at once)'))
+        blackout.confirmed.connect(self._blackout_all)
         bottom_row.addWidget(blackout)
 
         self.dark_btn = icon_button("moon", tr('Dark room: dim this screen so its light does not spill into the hall'),
@@ -2478,7 +2482,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         per_row = len(plain) if len(plain) <= 3 else (2 if len(plain) == 4 else 3)
         for index, role in enumerate(plain):
             card = OutputCard(ROLE_LABELS[role], SCREEN_NOTES.get(role, ""),
-                              ScaleMode.FIT if role == ROLE_MAIN else ScaleMode.CROP)
+                              ScaleMode.FIT if role == ROLE_MAIN else ScaleMode.CROP, aspect=self._screen_aspect(role))
             self._wire_card(card, role)
             row, column = divmod(index, per_row)
             layout.addWidget(card, row, column)
@@ -2486,7 +2490,8 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         # The strip's card is built even in a hall without a strip: the running
         # text, its colours and the presets keep one place to live (it is not shown).
         self.top_card = TopCard(ROLE_LABELS[ROLE_TOP] if ROLE_TOP else "Top Screen",
-                                SCREEN_NOTES.get(ROLE_TOP, "") if ROLE_TOP else "ceiling LED strip")
+                                SCREEN_NOTES.get(ROLE_TOP, "") if ROLE_TOP else "ceiling LED strip",
+                                aspect=self._screen_aspect(ROLE_TOP) if ROLE_TOP else DEFAULT_TOP_WIDTH / DEFAULT_TOP_HEIGHT)
         if ROLE_TOP:
             self._wire_card(self.top_card, ROLE_TOP)
             layout.addWidget(self.top_card, 0, per_row, max(1, (len(plain) + per_row - 1) // per_row), 1)
@@ -2523,8 +2528,23 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
             card.activated.connect(lambda bound=role: self.set_active_role(bound))
 
         outer.addWidget(screens, 1)
+        # the strip's running text, in a bar of its own so the screen cards stay alike
+        outer.addWidget(self.top_card.marquee_bar)
+        self.top_card.marquee_bar.setVisible(bool(ROLE_TOP))
         outer.addWidget(self._build_sound_bar())
         return page
+
+    def _screen_aspect(self, role: str) -> float:
+        """The shape of a stage screen, for its card's preview: where it is set to go, else the usual."""
+        if role in getattr(self, "routing_rows", {}):
+            size = self._stage_size(role)
+            if size.width() > 0 and size.height() > 0:
+                return size.width() / size.height()
+        return DEFAULT_TOP_WIDTH / DEFAULT_TOP_HEIGHT if role == ROLE_TOP else 16 / 9
+
+    def _refresh_card_aspects(self) -> None:
+        for role, card in getattr(self, "cards", {}).items():
+            card.zone.set_aspect(self._screen_aspect(role))
 
     # -------------------------------------------------------- mini bar ----- #
 
@@ -3746,16 +3766,20 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         fanfares in the same minute; putting sound behind a tab would mean
         looking away from the screens at exactly the wrong moment.
         """
+        # Two zones: the sound cues on the left, the master output boxed on the right.
         bar = QFrame()
         bar.setObjectName("card")
-        layout = QVBoxLayout(bar)
-        layout.setContentsMargins(14, 8, 14, 10)
+        outer = QHBoxLayout(bar)
+        outer.setContentsMargins(14, 8, 10, 10)
+        outer.setSpacing(14)
+        layout = QVBoxLayout()
         layout.setSpacing(7)
+        outer.addLayout(layout, 1)
 
         header = QHBoxLayout()
         header.setSpacing(8)
         glyph = QLabel()
-        glyph.setPixmap(Icons.get("volume", CLR_ACCENT, 16).pixmap(16, 16))
+        glyph.setPixmap(Icons.get("volume", CLR_DIM, 16).pixmap(16, 16))
         header.addWidget(glyph)
         title = QLabel(tr('Sound cues'))
         title.setObjectName("sectionTitle")
@@ -3765,39 +3789,65 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         hint.setObjectName("keyHint")
         header.addWidget(hint)
         header.addStretch(1)
-        self.now_playing = QLabel("")
+        self.now_playing = tabular_label(QLabel(""))
         self.now_playing.setToolTip(tr('The sound that ends soonest, and how long it has left'))
         header.addWidget(self.now_playing)
-        header.addSpacing(10)
+        layout.addLayout(header)
 
-        header.addWidget(QLabel(tr('Output')))
+        master = QFrame()
+        master.setObjectName("masterOutput")
+        master.setFixedWidth(340)
+        box = QVBoxLayout(master)
+        box.setContentsMargins(12, 9, 12, 10)
+        box.setSpacing(7)
+        heading = QLabel(tr('MASTER OUTPUT'))
+        heading.setObjectName("sectionTitle")
+        box.addWidget(heading)
+        device_row = QHBoxLayout()
+        device_row.setSpacing(8)
+        device_label = QLabel(tr('Output'))
+        device_label.setObjectName("cardHint")
+        device_row.addWidget(device_label)
         self.audio_device_combo = QComboBox()
-        self.audio_device_combo.setMinimumWidth(190)
         self.audio_device_combo.setToolTip(tr('Which sound device every cue and video plays out of'))
         self.audio_device_combo.currentIndexChanged.connect(self._on_audio_device_changed)
-        header.addWidget(self.audio_device_combo)
-
-        header.addSpacing(8)
-        header.addWidget(QLabel(tr('Master')))
+        device_row.addWidget(self.audio_device_combo, 1)
+        box.addLayout(device_row)
+        level_row = QHBoxLayout()
+        level_row.setSpacing(8)
+        level_label = QLabel(tr('Master'))
+        level_label.setObjectName("cardHint")
+        level_row.addWidget(level_label)
         self.sound_master = QSlider(Qt.Horizontal)
         self.sound_master.setRange(0, 100)
         self.sound_master.setValue(self.sound.master)
-        self.sound_master.setMaximumWidth(130)
         self.sound_master.valueChanged.connect(self._on_master_volume)
-        header.addWidget(self.sound_master)
-
+        level_row.addWidget(self.sound_master, 1)
+        master_value = tabular_label(QLabel(f"{self.sound.master}%"))
+        master_value.setObjectName("timecode")
+        master_value.setMinimumWidth(40)
+        master_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.sound_master.valueChanged.connect(lambda value: master_value.setText(f"{value}%"))
+        level_row.addWidget(master_value)
+        box.addLayout(level_row)
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
         fade_all = QPushButton(tr('  Fade out'))
         fade_all.setIcon(Icons.get("volume", CLR_TEXT, 15))
+        fade_all.setMinimumHeight(38)
         fade_all.setToolTip(tr('Fade every sound out gently, over three seconds'))
         fade_all.clicked.connect(self._fade_all_sound)
-        header.addWidget(fade_all)
-        stop_all = QPushButton(tr('  STOP SOUND'))
+        actions.addWidget(fade_all, 1)
+        # one click arms it, a second stops everything (Ctrl+Space stays instant)
+        stop_all = desk_mod.ConfirmButton(tr('  STOP SOUND'), tr('  Click again: STOP'))
         stop_all.setObjectName("danger")
         stop_all.setIcon(Icons.get("stop", CLR_DANGER, 15))
-        stop_all.setToolTip(tr('Fade out and rewind every cue (Ctrl+Space)'))
-        stop_all.clicked.connect(self._stop_all_sound)
-        header.addWidget(stop_all)
-        layout.addLayout(header)
+        stop_all.setMinimumHeight(38)
+        stop_all.setToolTip(tr('Fade out and rewind every cue - click twice to confirm  (Ctrl+Space: at once)'))
+        stop_all.confirmed.connect(self._stop_all_sound)
+        actions.addWidget(stop_all, 1)
+        box.addLayout(actions)
+        outer.addWidget(master)
 
         pads = QHBoxLayout()
         pads.setSpacing(7)
@@ -3895,10 +3945,10 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
         name = cue.label() + ("  (running order)" if cue in self._show_players else "")
         more = f"   +{len(playing) - 1}" if len(playing) > 1 else ""
         if remaining == float("inf"):
-            text, colour = tr("♪  {0}  ·  looping{1}").format(name, more), CLR_OK
+            text, colour = tr("♪  {0}  ·  looping{1}").format(name, more), CLR_INFO
         else:
             text = tr("♪  {0}  ·  {1} left{2}").format(name, format_time(int(remaining)), more)
-            colour = CLR_WARN if remaining < 10000 else CLR_OK
+            colour = CLR_WARN if remaining < 10000 else CLR_INFO
         self.now_playing.setText(text)
         self.now_playing.setStyleSheet(f"color: {colour}; font-size: 15px; font-weight: 700;")
 
@@ -5418,6 +5468,7 @@ class ControlPanel(phone_mod.PhoneControl, timer_ctl_mod.TimerControl, cloud_ctl
 
     @Slot()
     def _apply_routing(self) -> None:
+        QTimer.singleShot(0, self._refresh_card_aspects)
         if self._rehearsal is not None:
             # the rehearsal screens follow; the stage windows are not touched
             self._push_top_settings()

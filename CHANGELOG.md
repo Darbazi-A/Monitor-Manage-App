@@ -3,6 +3,22 @@
 Every version of Stage Display Controller. The installer for each is on the
 [Releases](../../releases) page.
 
+## 1.5.0 — draft · A desk made for the dark
+
+- **Colours that mean one thing each.** Green only for LIVE, red only for Stop and BLACKOUT;
+  positions, levels and the file on a screen in a calm blue. Hints and times brighter, to read
+  in a dark hall.
+- **Every screen's card alike**: a big preview in the screen's own shape (16:9, upright, the
+  strip), the time left in its corner (`-01:24`), LIVE / OPEN / CLOSED. The strip's running
+  text moved to a bar of its own under the cards.
+- **Bigger transport** (40 px): Previous, Play, Pause, Next, Loop, Mute - and Stop and the
+  screen's blackout set apart on the right, in red.
+- **The playlist**: a number, a grip to drag by, the name, how long it runs, and PLAYING / NEXT.
+- **The bottom**: the sound cues on the left, a boxed **Master Output** on the right.
+- **BLACKOUT and STOP SOUND ask twice**: one click arms them, a second acts (B and Ctrl+Space
+  stay instant).
+- Clocks and times in figures of one width, so nothing jumps as the seconds count.
+
 ## 1.4.4 — 2026-12-04 · The mouse stays on the desk
 
 - **Mouse: held** in the status bar (or *Settings → Admin & simple desk*, the icon by the clock,

@@ -1183,6 +1183,52 @@ class ShortcutsDialog(QDialog):
 # Hold to confirm
 # --------------------------------------------------------------------------- #
 
+class ConfirmButton(QPushButton):
+    """
+    For the live desk's big red buttons (BLACKOUT, STOP SOUND): the first click arms it - it
+    turns solid red and asks for a second - and a second click within three seconds acts.
+    A stray click in a hurry does nothing; a meant one costs one more click. `confirmed` is
+    the signal to use; the keyboard shortcuts stay instant.
+    """
+
+    confirmed = Signal()
+    ARM_MS = 3000
+
+    def __init__(self, text: str, armed_text: str, parent=None) -> None:
+        super().__init__(text, parent)
+        self._text, self._armed_text = text, armed_text
+        self.setProperty("armed", "false")
+        self._disarm_timer = QTimer(self)
+        self._disarm_timer.setSingleShot(True)
+        self._disarm_timer.setInterval(self.ARM_MS)
+        self._disarm_timer.timeout.connect(self.disarm)
+        self.clicked.connect(self._on_click)
+
+    def armed(self) -> bool:
+        return self.property("armed") == "true"
+
+    def _on_click(self) -> None:
+        if self.armed():
+            self.disarm()
+            self.confirmed.emit()
+            return
+        self.setProperty("armed", "true")
+        self.setText(self._armed_text)
+        self._restyle()
+        self._disarm_timer.start()
+
+    def disarm(self) -> None:
+        self._disarm_timer.stop()
+        if self.armed():
+            self.setProperty("armed", "false")
+            self.setText(self._text)
+            self._restyle()
+
+    def _restyle(self) -> None:
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+
 class HoldButton(QPushButton):
     """
     For what cannot be taken back: it acts only when held for a moment, a bar

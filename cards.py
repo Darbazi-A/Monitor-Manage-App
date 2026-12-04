@@ -99,6 +99,8 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -127,33 +129,22 @@ class DropZone(QFrame):
     filesDropped = Signal(list)
     browseRequested = Signal()
 
-    THUMB = QSize(250, 132)
+    HEIGHT = 224                  # every card's preview the same height: the columns line up
+    CAPTION = 24                  # the file's name, under the picture
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, aspect: float = 16 / 9) -> None:
         super().__init__(parent)
         self.setObjectName("dropZone")
         self.setAcceptDrops(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(76)
-        self.setMaximumHeight(156)
+        self.setFixedHeight(self.HEIGHT)
+        self.setMinimumWidth(160)
         self.setProperty("dragActive", "false")
         self.setProperty("loaded", "false")
         self._path = ""
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(5)
-
-        self.thumb = QLabel()
-        self.thumb.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.thumb, 1)
-
-        self.caption = ElidedLabel()
-        self.caption.setObjectName("cardHint")
-        self.caption.setAlignment(Qt.AlignCenter)
-        self.caption.setWordWrap(False)
-        self.caption.setTextFormat(Qt.PlainText)
-        layout.addWidget(self.caption)
+        self._poster: Optional[QPixmap] = None
+        self._remaining: Optional[int] = None      # ms left to play, shown in the corner
+        self.aspect = aspect                       # the screen's own shape: 16:9, 9:16, a strip
 
         # A real frame arrives a moment after a video is queued.
         thumbnailer().ready.connect(self._on_poster_ready)
@@ -165,54 +156,117 @@ class DropZone(QFrame):
     def _restyle(self) -> None:
         self.style().unpolish(self)
         self.style().polish(self)
+        self.update()
 
     def _show_empty(self) -> None:
         self._path = ""
-        self.thumb.setPixmap(Icons.get("plus", CLR_LINE, 28).pixmap(28, 28))
-        self.caption.setText(tr('drop media here  ·  or click to browse'))
+        self._poster = None
+        self._remaining = None
+        self.setToolTip(tr('drop media here  ·  or click to browse'))
         self.setProperty("loaded", "false")
         self._restyle()
 
-    def _elide(self, text: str) -> str:
-        metrics = self.caption.fontMetrics()
-        return metrics.elidedText(text, Qt.ElideMiddle, max(120, self.width() - 26))
+    def set_aspect(self, aspect: float) -> None:
+        self.aspect = max(0.05, aspect)
+        self.update()
 
     def set_file(self, path: str) -> None:
         self._path = path
-        poster = None
+        self._poster = None
         if is_image(path):
             pixmap = QPixmap(path)
             if not pixmap.isNull():
-                poster = pixmap
+                self._poster = pixmap
         else:
-            poster = thumbnailer().cached(path)
-            if poster is None:
-                # Placeholder until the real frame is extracted.
-                self.thumb.setPixmap(Icons.get("video", CLR_ACCENT, 34).pixmap(34, 34))
-                thumbnailer().request(path)
-
-        if poster is not None:
-            self.thumb.setPixmap(
-                poster.scaled(self.THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
-        self.caption.setText(os.path.basename(path))
-        self.caption.setToolTip(path)
+            self._poster = thumbnailer().cached(path)
+            if self._poster is None:
+                thumbnailer().request(path)          # a real frame, a moment later
+        self.setToolTip(path)
         self.setProperty("loaded", "true")
         self._restyle()
 
+    def set_remaining(self, milliseconds: Optional[int]) -> None:
+        """Time left in what is playing, for the corner badge (None hides it)."""
+        if milliseconds is not None:
+            milliseconds = max(0, milliseconds) // 1000 * 1000
+        if milliseconds != self._remaining:
+            self._remaining = milliseconds
+            self.update()
+
     def _on_poster_ready(self, path: str, pixmap: QPixmap) -> None:
         if path == self._path and not pixmap.isNull():
-            self.thumb.setPixmap(
-                pixmap.scaled(self.THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
+            self._poster = pixmap
+            self.update()
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        if self._path:
-            self.caption.setText(os.path.basename(self._path))
+    def _screen_rect(self) -> QRectF:
+        """The largest rectangle of the screen's shape that fits above the caption."""
+        area = QRectF(10, 10, self.width() - 20, self.height() - 20 - self.CAPTION)
+        width = min(area.width(), area.height() * self.aspect)
+        height = width / self.aspect
+        return QRectF(area.center().x() - width / 2, area.center().y() - height / 2, width, height)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)                  # the well and its border, from the stylesheet
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        screen = self._screen_rect()
+        shape = QPainterPath()
+        shape.addRoundedRect(screen, 4, 4)
+        p.fillPath(shape, QColor("#000000"))
+        if self._poster is not None and not self._poster.isNull():
+            # cover the screen's shape, as the audience sees it filled
+            pw, ph = self._poster.width(), self._poster.height()
+            scale = max(screen.width() / pw, screen.height() / ph)
+            sw, sh = screen.width() / scale, screen.height() / scale
+            p.save()
+            p.setClipPath(shape)
+            p.drawPixmap(screen, self._poster, QRectF((pw - sw) / 2, (ph - sh) / 2, sw, sh))
+            p.restore()
+        elif self._path:
+            icon = Icons.get("image" if is_image(self._path) else "video", CLR_MUTED, 30).pixmap(30, 30)
+            p.drawPixmap(int(screen.center().x() - 15), int(screen.center().y() - 15), icon)
+        else:
+            p.setPen(QPen(QColor(CLR_EDGE_HI), 1, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(shape)
+            plus = Icons.get("plus", CLR_MUTED, 24).pixmap(24, 24)
+            p.drawPixmap(int(screen.center().x() - 12), int(screen.center().y() - 12), plus)
+        p.setPen(QPen(QColor(CLR_EDGE_HI), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(shape)
+
+        # the name under the picture
+        caption = QRectF(10, self.height() - 10 - self.CAPTION, self.width() - 20, self.CAPTION)
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        p.setFont(font)
+        p.setPen(QColor(CLR_TEXT if self._path else CLR_DIM))
+        text = os.path.basename(self._path) if self._path else tr('drop media here  ·  or click to browse')
+        p.drawText(caption, Qt.AlignCenter, p.fontMetrics().elidedText(text, Qt.ElideMiddle, int(caption.width())))
+
+        # the time left, big and plain in the picture's corner (beside the name on a thin strip)
+        if self._remaining is not None:
+            seconds = self._remaining // 1000
+            label = f"-{seconds // 60:02d}:{seconds % 60:02d}" if seconds < 3600 else \
+                f"-{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+            badge_font = tabular(QFont(self.font()))
+            badge_font.setPixelSize(17)
+            badge_font.setBold(True)
+            p.setFont(badge_font)
+            width = p.fontMetrics().horizontalAdvance(label) + 16
+            if screen.height() >= 44:
+                box = QRectF(screen.right() - width - 6, screen.top() + 6, width, 28)
+            else:
+                box = QRectF(caption.right() - width, caption.top() - 2, width, 28)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 185))
+            p.drawRoundedRect(box, 6, 6)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(box, Qt.AlignCenter, label)
+        p.end()
 
     def clear(self) -> None:
-        self.caption.setToolTip("")
         self._show_empty()
 
     # -- interaction -------------------------------------------------------- #
@@ -256,6 +310,98 @@ class DropZone(QFrame):
 # Playlist
 # --------------------------------------------------------------------------- #
 
+ROLE_STATE = Qt.UserRole + 1          # "playing" | "next" | ""
+
+
+class PlaylistRow(QStyledItemDelegate):
+    """
+    One entry: its number, a grip to drag it by, the picture, the name (cut short to fit),
+    how long it runs on the right - and PLAYING or NEXT, so nobody has to guess.
+    """
+
+    HEIGHT = 36
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        return QSize(option.rect.width(), self.HEIGHT)
+
+    def paint(self, p, option, index) -> None:
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(option.rect).adjusted(1, 1, -1, -1)
+        state = index.data(ROLE_STATE) or ""
+        path = index.data(Qt.UserRole) or ""
+        suspect = thumbnailer().is_suspect(path)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        if state == "playing":
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(90, 169, 240, 36))
+            p.drawRoundedRect(rect, 5, 5)
+            p.setBrush(QColor(CLR_INFO))
+            p.drawRoundedRect(QRectF(rect.left(), rect.top() + 6, 3, rect.height() - 12), 1.5, 1.5)
+        elif hovered:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(CLR_HOVER))
+            p.drawRoundedRect(rect, 5, 5)
+
+        x = rect.left() + 8
+        figures = tabular(QFont(option.font))
+        figures.setPixelSize(12)
+        p.setFont(figures)
+        p.setPen(QColor(CLR_INFO if state == "playing" else CLR_DIM))
+        p.drawText(QRectF(x, rect.top(), 20, rect.height()), Qt.AlignRight | Qt.AlignVCenter, str(index.row() + 1))
+        x += 26
+        p.setPen(Qt.NoPen)                                 # the grip: two columns of three dots
+        p.setBrush(QColor(CLR_MUTED))
+        for column in range(2):
+            for dot in range(3):
+                p.drawEllipse(QPointF(x + column * 4, rect.center().y() - 4 + dot * 4), 1.1, 1.1)
+        x += 12
+        icon = index.data(Qt.DecorationRole)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            icon.paint(p, QRect(int(x), int(rect.center().y() - 12), 40, 24))
+            x += 46
+
+        # right side: the badge, then the duration
+        right = rect.right() - 8
+        duration = thumbnailer().duration(path) if path and not is_image(path) else 0
+        if duration > 0 or is_image(path):
+            text = format_time(duration) if duration > 0 else tr("image")
+            p.setFont(figures)
+            p.setPen(QColor(CLR_DIM))
+            width = p.fontMetrics().horizontalAdvance(text)
+            p.drawText(QRectF(right - width, rect.top(), width, rect.height()), Qt.AlignVCenter, text)
+            right -= width + 10
+        if state:
+            badge = tr("PLAYING") if state == "playing" else tr("NEXT")
+            small = QFont(option.font)
+            small.setPixelSize(10)
+            small.setBold(True)
+            p.setFont(small)
+            width = p.fontMetrics().horizontalAdvance(badge) + 12
+            box = QRectF(right - width, rect.center().y() - 9, width, 18)
+            if state == "playing":
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(CLR_INFO))
+                p.drawRoundedRect(box, 9, 9)
+                p.setPen(QColor("#06121f"))
+            else:
+                p.setPen(QPen(QColor(CLR_DIM), 1))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(box, 9, 9)
+            p.drawText(box, Qt.AlignCenter, badge)
+            right -= width + 8
+
+        name = QFont(option.font)
+        name.setPixelSize(13)
+        name.setBold(state == "playing")
+        p.setFont(name)
+        p.setPen(QColor(CLR_DANGER if suspect else CLR_TEXT if state == "playing" else CLR_DIM if not hovered else CLR_TEXT))
+        text_rect = QRectF(x, rect.top(), max(10, right - x), rect.height())
+        p.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(os.path.basename(path), Qt.ElideMiddle, int(text_rect.width())))
+        p.restore()
+
+
 class Playlist(QListWidget):
     """
     The media prepared in advance for one output.
@@ -271,6 +417,7 @@ class Playlist(QListWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self.setObjectName("playlist")
         self.setAcceptDrops(True)
         # InternalMove so the running order can be arranged before an event;
         # dropEvent still handles files dragged in from Explorer.
@@ -280,14 +427,16 @@ class Playlist(QListWidget):
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setIconSize(self.ICON)
         self.setUniformItemSizes(True)
-        self.setMinimumHeight(56)
-        self.setMaximumHeight(150)
+        self.setItemDelegate(PlaylistRow(self))
+        self.setMouseTracking(True)
+        self.setMinimumHeight(80)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setToolTip(tr('Click an entry to put it on the screen · drag to reorder'))
         self.itemClicked.connect(self._on_item_clicked)
         self.model().rowsMoved.connect(lambda *_a: self._renumber())
         thumbnailer().ready.connect(self._on_poster_ready)
         thumbnailer().failed.connect(self._on_poster_failed)
+        self._active = ""
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
@@ -348,6 +497,7 @@ class Playlist(QListWidget):
             if item.data(Qt.UserRole) == path:
                 item.setIcon(QIcon(pixmap.scaled(self.ICON, Qt.KeepAspectRatioByExpanding,
                                                  Qt.SmoothTransformation)))
+        self.viewport().update()                   # its duration is known now too
 
     def _on_poster_failed(self, path: str) -> None:
         """Flag a clip no frame could be read from - it will not play either."""
@@ -361,11 +511,15 @@ class Playlist(QListWidget):
                 )
 
     def _renumber(self) -> None:
-        """Keep the visible running order in step after adds and reorders."""
+        """Keep the numbers, PLAYING and NEXT in step after adds and reorders (the row draws its number)."""
+        active_row = next((row for row in range(self.count())
+                           if self.item(row).data(Qt.UserRole) == self._active), -1)
+        upcoming = (active_row + 1) % self.count() if active_row >= 0 and self.count() > 1 else -1
         for row in range(self.count()):
             item = self.item(row)
-            path = item.data(Qt.UserRole)
-            item.setText(f"{row + 1}.  {os.path.basename(path)}")
+            item.setText(os.path.basename(item.data(Qt.UserRole)))
+            item.setData(ROLE_STATE, "playing" if row == active_row else "next" if row == upcoming else "")
+        self.viewport().update()
 
     def remove_current(self) -> None:
         row = self.currentRow()
@@ -391,20 +545,12 @@ class Playlist(QListWidget):
         self.itemChosen.emit(self.item(row).data(Qt.UserRole))
 
     def mark_active(self, path: str) -> None:
-        """Highlight whichever entry is currently on the screen."""
+        """Mark whichever entry is on the screen (PLAYING) and the one after it (NEXT)."""
+        self._active = path
         for row in range(self.count()):
-            item = self.item(row)
-            entry = item.data(Qt.UserRole)
-            active = entry == path
-            font = item.font()
-            font.setBold(active)
-            item.setFont(font)
-            if thumbnailer().is_suspect(entry):
-                item.setForeground(QColor(CLR_DANGER))  # keep the warning visible
-            else:
-                item.setForeground(QColor(CLR_ACCENT if active else CLR_MUTED))
-            if active:
+            if self.item(row).data(Qt.UserRole) == path:
                 self.setCurrentRow(row)
+        self._renumber()
 
     # -- drag & drop -------------------------------------------------------- #
 
@@ -454,7 +600,7 @@ class OutputCard(QFrame):
     activated = Signal()
 
     def __init__(self, title: str, subtitle: str, default_mode: ScaleMode,
-                 parent: Optional[QWidget] = None) -> None:
+                 parent: Optional[QWidget] = None, aspect: float = 16 / 9) -> None:
         super().__init__(parent)
         self.setObjectName("card")
         self.setProperty("active", "false")
@@ -462,16 +608,17 @@ class OutputCard(QFrame):
         self._path = ""
         self._duration = 0
         self._scrubbing = False
+        self._open = False
 
         self.root = QVBoxLayout(self)
-        self.root.setContentsMargins(13, 9, 13, 10)
-        self.root.setSpacing(6)
+        self.root.setContentsMargins(13, 10, 13, 11)
+        self.root.setSpacing(8)
 
         # --- header -------------------------------------------------------- #
         header = QHBoxLayout()
         header.setSpacing(8)
         glyph = QLabel()
-        glyph.setPixmap(Icons.get("monitor", CLR_ACCENT, 17).pixmap(17, 17))
+        glyph.setPixmap(Icons.get("monitor", CLR_DIM, 17).pixmap(17, 17))
         header.addWidget(glyph)
 
         title_box = QVBoxLayout()
@@ -490,8 +637,8 @@ class OutputCard(QFrame):
         header.addWidget(self.state_badge)
         self.root.addLayout(header)
 
-        # --- preview / drop zone ------------------------------------------- #
-        self.zone = DropZone()
+        # --- preview: the screen's own shape, the time left in its corner ---- #
+        self.zone = DropZone(aspect=aspect)
         self.zone.filesDropped.connect(self._on_files_chosen)
         self.zone.browseRequested.connect(self._on_browse)
         self.root.addWidget(self.zone)
@@ -508,17 +655,55 @@ class OutputCard(QFrame):
         self.scrub.sliderReleased.connect(self._on_scrub_released)
         scrub_row.addWidget(self.scrub, 1)
 
-        self.timecode = QLabel("–:––")
+        self.timecode = tabular_label(QLabel("–:––"))
         self.timecode.setObjectName("timecode")
-        self.timecode.setMinimumWidth(78)
+        self.timecode.setMinimumWidth(92)
         self.timecode.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.timecode.setToolTip(tr('Elapsed / total'))
         scrub_row.addWidget(self.timecode)
         self.root.addLayout(scrub_row)
 
-        # --- scaling + repeat ---------------------------------------------- #
+        # --- transport: big buttons; Stop and the screen's blackout set apart -- #
+        transport = QHBoxLayout()
+        transport.setSpacing(6)
+
+        def big(icon_name: str, tip: str, colour: str = CLR_TEXT, name: str = "transportButton") -> QPushButton:
+            button = icon_button(icon_name, tr(tip), colour, 18)
+            button.setObjectName(name)
+            button.setFixedSize(42, 40)
+            return button
+
+        self.prev_btn = big("prev", "Previous item in the playlist")
+        play = big("play", "Play")
+        play.clicked.connect(self.playRequested.emit)
+        pause = big("pause", "Pause")
+        pause.clicked.connect(self.pauseRequested.emit)
+        self.next_btn = big("next", "Next item in the playlist")
+        for button in (self.prev_btn, play, pause, self.next_btn):
+            transport.addWidget(button)
+        transport.addSpacing(10)
+        self.repeat_btn = big("repeat", "Repeat / loop video")
+        self.repeat_btn.setCheckable(True)
+        self.repeat_btn.setChecked(True)  # repeat is ON by default
+        self.repeat_btn.toggled.connect(self._on_repeat_toggled)
+        self.repeat_btn.setIcon(Icons.get("repeat", CLR_INFO, 18))
+        transport.addWidget(self.repeat_btn)
+        self.mute_btn = big("volume", "Mute audio")
+        self.mute_btn.setCheckable(True)
+        self.mute_btn.toggled.connect(self._on_mute_toggled)
+        transport.addWidget(self.mute_btn)
+        transport.addStretch(1)                    # Stop well away from Play / Pause
+        stop = big("stop", "Stop (rewind to first frame)", CLR_DANGER, "stopButton")
+        stop.clicked.connect(self.stopRequested.emit)
+        transport.addWidget(stop)
+        black = big("power", "Blackout this screen", CLR_DANGER, "stopButton")
+        black.clicked.connect(self._on_clear)
+        transport.addWidget(black)
+        self.root.addLayout(transport)
+
+        # --- fitting and volume --------------------------------------------- #
         options = QHBoxLayout()
-        options.setSpacing(6)
+        options.setSpacing(8)
         self.scale_combo = QComboBox()
         for mode in ScaleMode:
             self.scale_combo.addItem(tr(mode.value), mode)
@@ -527,62 +712,23 @@ class OutputCard(QFrame):
         self.scale_combo.currentIndexChanged.connect(
             lambda _i: self.scaleModeChanged.emit(self.scale_combo.currentData())
         )
-        options.addWidget(self.scale_combo, 1)
-
-        self.repeat_btn = icon_button("repeat", tr('Repeat / loop video'), CLR_TEXT)
-        self.repeat_btn.setObjectName("ghost")
-        self.repeat_btn.setCheckable(True)
-        self.repeat_btn.setChecked(True)  # repeat is ON by default
-        self.repeat_btn.toggled.connect(self._on_repeat_toggled)
-        options.addWidget(self.repeat_btn)
-
-        self.mute_btn = icon_button("volume", tr('Mute audio'), CLR_TEXT)
-        self.mute_btn.setObjectName("ghost")
-        self.mute_btn.setCheckable(True)
-        self.mute_btn.toggled.connect(self._on_mute_toggled)
-        options.addWidget(self.mute_btn)
-        self.root.addLayout(options)
-
-        # --- transport: one control, not five boxes -------------------------- #
-        segment = QFrame()
-        segment.setObjectName("segment")
-        transport = QHBoxLayout(segment)
-        transport.setContentsMargins(3, 3, 3, 3)
-        transport.setSpacing(2)
-        for icon_name, tip, signal in (
-            ("prev", "Previous item in the playlist", None),
-            ("play", "Play", self.playRequested),
-            ("pause", "Pause", self.pauseRequested),
-            ("stop", "Stop (rewind to first frame)", self.stopRequested),
-            ("next", "Next item in the playlist", None),
-        ):
-            button = icon_button(icon_name, tr(tip), CLR_DIM)
-            button.setObjectName("segmentButton")
-            button.setMinimumHeight(30)
-            if signal is not None:
-                button.clicked.connect(signal.emit)
-            transport.addWidget(button, 1)
-            if icon_name == "prev":
-                self.prev_btn = button
-            elif icon_name == "next":
-                self.next_btn = button
-        self.root.addWidget(segment)
-
-        # --- volume + blackout --------------------------------------------- #
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
+        options.addWidget(self.scale_combo, 2)
+        volume_icon = QLabel()
+        volume_icon.setPixmap(Icons.get("volume", CLR_DIM, 15).pixmap(15, 15))
+        options.addWidget(volume_icon)
         self.volume_slider = QSlider(Qt.Horizontal)
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(80)
         self.volume_slider.setToolTip(tr('Playback volume'))
         self.volume_slider.valueChanged.connect(self.volumeChanged.emit)
-        bottom.addWidget(self.volume_slider, 1)
-
-        black = icon_button("power", tr('Blackout this screen'), CLR_DANGER)
-        black.setObjectName("ghost")
-        black.clicked.connect(self._on_clear)
-        bottom.addWidget(black)
-        self.root.addLayout(bottom)
+        options.addWidget(self.volume_slider, 3)
+        self.volume_value = tabular_label(QLabel("80%"))
+        self.volume_value.setObjectName("timecode")
+        self.volume_value.setMinimumWidth(38)
+        self.volume_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.volume_slider.valueChanged.connect(lambda value: self.volume_value.setText(f"{value}%"))
+        options.addWidget(self.volume_value)
+        self.root.addLayout(options)
 
         # --- playlist ------------------------------------------------------ #
         queue_header = QHBoxLayout()
@@ -611,29 +757,35 @@ class OutputCard(QFrame):
         self.playlist = Playlist()
         self.playlist.itemChosen.connect(self.loadRequested.emit)
         self.playlist.filesAdded.connect(lambda paths: self.queueRequested.emit(paths))
-        self.root.addWidget(self.playlist)
+        self.root.addWidget(self.playlist, 1)       # every card the same: the list takes what is left
 
         self.prev_btn.clicked.connect(lambda: self.playlist.step(-1))
         self.next_btn.clicked.connect(lambda: self.playlist.step(1))
-
-        if type(self) is OutputCard:
-            self.root.addStretch(1)
 
         self.set_output_open(False)
 
     # -- state -------------------------------------------------------------- #
 
     def set_output_open(self, is_open: bool) -> None:
-        self.state_badge.setText(tr('OPEN') if is_open else tr('CLOSED'))
-        self.state_badge.setObjectName("badgeLive" if is_open else "badgeOff")
-        self.state_badge.setToolTip(
-            tr("This screen's output window is open") if is_open else
-            tr('No output window — press OPEN OUTPUTS')
-        )
-        self.state_badge.style().unpolish(self.state_badge)
-        self.state_badge.style().polish(self.state_badge)
+        self._open = is_open
+        self._refresh_badge()
         if not is_open:
             self.set_duration(0)
+
+    def _refresh_badge(self) -> None:
+        """LIVE (green, the only green on the desk) when the screen shows something; OPEN when it
+        is open but black; CLOSED when there is no window."""
+        if not self._open:
+            text, name, tip = tr('CLOSED'), "badgeOff", tr('No output window — press OPEN OUTPUTS')
+        elif self._path:
+            text, name, tip = tr('LIVE'), "badgeLive", tr('On the screen now')
+        else:
+            text, name, tip = tr('OPEN'), "badgeReady", tr("This screen's output window is open")
+        self.state_badge.setText(text)
+        self.state_badge.setObjectName(name)
+        self.state_badge.setToolTip(tip)
+        self.state_badge.style().unpolish(self.state_badge)
+        self.state_badge.style().polish(self.state_badge)
 
     def set_active(self, active: bool) -> None:
         """Mark the card the keyboard shortcuts act on."""
@@ -656,6 +808,7 @@ class OutputCard(QFrame):
             self.scrub.setRange(0, 1)
             self.scrub.setValue(0)
             self.timecode.setText("–:––")
+            self.zone.set_remaining(None)
         else:
             self.scrub.setRange(0, self._duration)
             self._update_timecode(self.scrub.value())
@@ -668,6 +821,7 @@ class OutputCard(QFrame):
 
     def _update_timecode(self, position: int) -> None:
         self.timecode.setText(f"{format_time(position)} / {format_time(self._duration)}")
+        self.zone.set_remaining(self._duration - position if self._duration > 0 else None)
 
     @Slot()
     def _on_scrub_released(self) -> None:
@@ -689,11 +843,13 @@ class OutputCard(QFrame):
         self.zone.set_file(path)
         self.playlist.add_paths([path], announce=False)
         self.playlist.mark_active(path)
+        self._refresh_badge()
 
     def reset_file(self) -> None:
         self._path = ""
         self.zone.clear()
         self.playlist.mark_active("")
+        self._refresh_badge()
 
     def is_repeating(self) -> bool:
         return self.repeat_btn.isChecked()
@@ -743,14 +899,14 @@ class OutputCard(QFrame):
 
     @Slot(bool)
     def _on_repeat_toggled(self, enabled: bool) -> None:
-        self.repeat_btn.setIcon(Icons.get("repeat", CLR_ACCENT if enabled else CLR_MUTED))
+        self.repeat_btn.setIcon(Icons.get("repeat", CLR_INFO if enabled else CLR_MUTED, 18))
         self.repeat_btn.setToolTip(tr('Repeat is ON') if enabled else tr('Repeat is OFF - plays once'))
         self.repeatChanged.emit(enabled)
 
     @Slot(bool)
     def _on_mute_toggled(self, muted: bool) -> None:
         self.mute_btn.setIcon(Icons.get("mute" if muted else "volume",
-                                        CLR_DANGER if muted else CLR_TEXT))
+                                        CLR_INFO if muted else CLR_TEXT, 18))
         self.mute_btn.setToolTip(tr('Audio muted') if muted else tr('Mute audio'))
         self.muteChanged.emit(muted)
 
@@ -768,87 +924,31 @@ class TopCard(OutputCard):
     marqueeStop = Signal()
 
     def __init__(self, title: str = "Top Screen", subtitle: str = "ceiling LED strip",
-                 parent: Optional[QWidget] = None) -> None:
-        super().__init__(title, subtitle, ScaleMode.CROP, parent)
+                 parent: Optional[QWidget] = None, aspect: float = 16 / 9) -> None:
+        super().__init__(title, subtitle, ScaleMode.CROP, parent, aspect)
         self._bg_color = QColor("#101828")
         self._text_color = QColor("#ffd23f")
 
-        divider = QFrame()
-        divider.setFrameShape(QFrame.HLine)
-        divider.setStyleSheet(f"color: {CLR_LINE}; max-height: 1px;")
-        self.root.addWidget(divider)
-
-        # One row for the heading, the typeface and both colours: the card is
-        # the tallest on the Live tab and has to fit a 1080p screen with
-        # finger-sized controls.
-        font_row = QHBoxLayout()
-        font_row.setSpacing(6)
+        # The running text lives in a bar of its own under the cards (main.py places it), so
+        # the strip's card has the same shape as the others and the columns line up.
+        self.marquee_bar = QFrame()
+        self.marquee_bar.setObjectName("marqueeBar")
+        row = QHBoxLayout(self.marquee_bar)
+        row.setContentsMargins(14, 7, 14, 7)
+        row.setSpacing(8)
         glyph = QLabel()
-        glyph.setPixmap(Icons.get("text", CLR_MUTED, 14).pixmap(14, 14))
+        glyph.setPixmap(Icons.get("text", CLR_DIM, 15).pixmap(15, 15))
         glyph.setToolTip(tr('Marquee'))
-        font_row.addWidget(glyph)
+        row.addWidget(glyph)
         label = QLabel(tr('Marquee'))
         label.setObjectName("sectionTitle")
-        font_row.addWidget(label)
-        self.font_combo = QFontComboBox()
-        self.font_combo.setCurrentFont(QFont("Segoe UI"))
-        self.font_combo.setToolTip(tr('Marquee typeface'))
-        self.font_combo.currentFontChanged.connect(
-            lambda font: self.marqueeFamilyChanged.emit(font.family())
-        )
-        font_row.addWidget(self.font_combo, 1)
-
-        self.size_spin = QSpinBox()
-        self.size_spin.setRange(8, 400)
-        self.size_spin.setValue(96)
-        self.size_spin.setSuffix(tr(' px'))
-        self.size_spin.setToolTip(tr('Text height in pixels - match it to the strip height'))
-        self.size_spin.valueChanged.connect(self.marqueeFontSizeChanged.emit)
-        font_row.addWidget(self.size_spin)
-
-        colour_btn = icon_button("palette", tr('Marquee text colour'), CLR_MUTED, 15)
-        colour_btn.setObjectName("ghost")
-        colour_btn.clicked.connect(self._pick_text_colour)
-        font_row.addWidget(colour_btn)
-        self.text_preview = QLabel()
-        self.text_preview.setFixedSize(16, 16)
-        self.text_preview.setToolTip(tr('Text colour'))
-        font_row.addWidget(self.text_preview)
-        font_row.addSpacing(4)
-        bg_btn = icon_button("palette", tr('Solid colour background for this screen'), CLR_MUTED, 15)
-        bg_btn.setObjectName("ghost")
-        bg_btn.clicked.connect(self._pick_background)
-        font_row.addWidget(bg_btn)
-        self.bg_preview = QLabel()
-        self.bg_preview.setFixedSize(16, 16)
-        self.bg_preview.setToolTip(tr('Background colour'))
-        font_row.addWidget(self.bg_preview)
-        self.root.addLayout(font_row)
-        self._update_swatch(self.text_preview, self._text_color)
-        self._update_swatch(self.bg_preview, self._bg_color)
+        row.addWidget(label)
 
         self.text_edit = QLineEdit()
         self.text_edit.setPlaceholderText(tr('Text to scroll across the strip…'))
         self.text_edit.textChanged.connect(self.marqueeTextChanged.emit)
+        row.addWidget(self.text_edit, 4)
 
-        # the text, its speed and Start / Stop share one row: the card is the
-        # tallest on the Live tab, and the Live tab has to fit a 1080p desk
-        speed_row = QHBoxLayout()
-        speed_row.setSpacing(8)
-        speed_row.addWidget(self.text_edit, 3)
-        speed_caption = QLabel(tr('Speed'))
-        speed_caption.setObjectName("cardHint")
-        speed_row.addWidget(speed_caption)
-        self.speed_slider = QSlider(Qt.Horizontal)
-        self.speed_slider.setRange(20, 800)
-        self.speed_slider.setValue(180)
-        self.speed_slider.valueChanged.connect(self._on_speed)
-        self.speed_slider.setMinimumWidth(70)
-        speed_row.addWidget(self.speed_slider, 1)
-        self.speed_label = QLabel(tr('180 px/s'))
-        self.speed_label.setObjectName("cardHint")
-        self.speed_label.setMinimumWidth(58)
-        speed_row.addWidget(self.speed_label)
         start = QPushButton(tr('  Start'))
         start.setIcon(Icons.get("play", CLR_TEXT))
         start.setToolTip(tr('Start scrolling the text across the strip'))
@@ -856,10 +956,59 @@ class TopCard(OutputCard):
         stop = QPushButton(tr('  Stop'))
         stop.setIcon(Icons.get("stop", CLR_TEXT))
         stop.clicked.connect(self.marqueeStop.emit)
-        speed_row.addWidget(start)
-        speed_row.addWidget(stop)
-        self.root.addLayout(speed_row)
-        self.root.addStretch(1)
+        row.addWidget(start)
+        row.addWidget(stop)
+        row.addSpacing(10)
+
+        self.font_combo = QFontComboBox()
+        self.font_combo.setCurrentFont(QFont("Segoe UI"))
+        self.font_combo.setToolTip(tr('Marquee typeface'))
+        self.font_combo.setMaximumWidth(190)
+        self.font_combo.currentFontChanged.connect(
+            lambda font: self.marqueeFamilyChanged.emit(font.family())
+        )
+        row.addWidget(self.font_combo, 1)
+
+        self.size_spin = QSpinBox()
+        self.size_spin.setRange(8, 400)
+        self.size_spin.setValue(96)
+        self.size_spin.setSuffix(tr(' px'))
+        self.size_spin.setToolTip(tr('Text height in pixels - match it to the strip height'))
+        self.size_spin.valueChanged.connect(self.marqueeFontSizeChanged.emit)
+        row.addWidget(self.size_spin)
+
+        colour_btn = icon_button("palette", tr('Marquee text colour'), CLR_DIM, 15)
+        colour_btn.setObjectName("ghost")
+        colour_btn.clicked.connect(self._pick_text_colour)
+        row.addWidget(colour_btn)
+        self.text_preview = QLabel()
+        self.text_preview.setFixedSize(16, 16)
+        self.text_preview.setToolTip(tr('Text colour'))
+        row.addWidget(self.text_preview)
+        bg_btn = icon_button("palette", tr('Solid colour background for this screen'), CLR_DIM, 15)
+        bg_btn.setObjectName("ghost")
+        bg_btn.clicked.connect(self._pick_background)
+        row.addWidget(bg_btn)
+        self.bg_preview = QLabel()
+        self.bg_preview.setFixedSize(16, 16)
+        self.bg_preview.setToolTip(tr('Background colour'))
+        row.addWidget(self.bg_preview)
+        self._update_swatch(self.text_preview, self._text_color)
+        self._update_swatch(self.bg_preview, self._bg_color)
+
+        speed_caption = QLabel(tr('Speed'))
+        speed_caption.setObjectName("cardHint")
+        row.addWidget(speed_caption)
+        self.speed_slider = QSlider(Qt.Horizontal)
+        self.speed_slider.setRange(20, 800)
+        self.speed_slider.setValue(180)
+        self.speed_slider.valueChanged.connect(self._on_speed)
+        self.speed_slider.setMinimumWidth(90)
+        row.addWidget(self.speed_slider, 1)
+        self.speed_label = tabular_label(QLabel(tr('180 px/s')))
+        self.speed_label.setObjectName("cardHint")
+        self.speed_label.setMinimumWidth(62)
+        row.addWidget(self.speed_label)
 
     # -- helpers ------------------------------------------------------------ #
 

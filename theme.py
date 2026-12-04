@@ -126,21 +126,26 @@ CLR_WELL = "#0f1218"
 CLR_BTN_TOP = "#1a1f29"
 CLR_BTN_BOTTOM = "#1a1f29"
 CLR_TEXT = "#e6e9ef"
-CLR_DIM = "#a1a9b8"
-CLR_MUTED = "#6c7484"
+CLR_DIM = "#b4bccb"            # secondary text: bright enough to read in a dark hall
+CLR_MUTED = "#8a93a5"
 CLR_ACCENT = "#d6ad52"
 CLR_ACCENT_SOFT = "rgba(214, 173, 82, 0.13)"
 CLR_INK = "#16120a"
 CLR_OK = "#4cbb83"
 CLR_WARN = "#d8994a"
 CLR_DANGER = "#df5d58"
+# The live desk's colour rules: green only for what is LIVE, red only for STOP and BLACKOUT;
+# positions, levels and the file on a screen in a calm sky blue.
+CLR_INFO = "#5aa9f0"
+CLR_INFO_SOFT = "rgba(90, 169, 240, 0.14)"
+CLR_INFO_EDGE = "rgba(90, 169, 240, 0.55)"
 
 # The palette as handed to the modules that cannot import this one.
 THEME = {
     "accent": CLR_ACCENT, "text": CLR_TEXT, "dim": CLR_DIM, "muted": CLR_MUTED,
     "ok": CLR_OK, "warn": CLR_WARN, "danger": CLR_DANGER, "card": CLR_CARD,
     "raised": CLR_RAISED, "well": CLR_WELL, "edge": CLR_EDGE, "ink": CLR_INK,
-    "rehearse": "#7d97e0", "nav": CLR_NAV, "bg": CLR_BG,
+    "rehearse": "#7d97e0", "nav": CLR_NAV, "bg": CLR_BG, "info": CLR_INFO,
 }
 
 
@@ -686,6 +691,22 @@ class Icons:
         return icon
 
 
+def tabular(font: QFont) -> QFont:
+    """Figures all of one width (tabular-nums): a clock counting does not shift what is beside it."""
+    try:
+        tag = QFont.Tag.fromString("tnum") if hasattr(QFont.Tag, "fromString") else QFont.Tag("tnum")
+        if tag is not None:
+            font.setFeature(tag, 1)
+    except (AttributeError, TypeError, ValueError):
+        pass                                   # an older Qt: the font's own figures
+    return font
+
+
+def tabular_label(label: QLabel) -> QLabel:
+    label.setFont(tabular(QFont(label.font())))
+    return label
+
+
 def icon_button(name: str, tooltip: str, colour: str = CLR_TEXT, size: int = 18) -> QPushButton:
     button = QPushButton()
     button.setIcon(Icons.get(name, colour, size))
@@ -740,30 +761,31 @@ QFrame#card, QFrame#bar {{
     border: 1px solid {CLR_EDGE};
     border-radius: 8px;
 }}
-QFrame#card[active="true"] {{ border: 1px solid rgba(214, 173, 82, 0.45); }}
+QFrame#card[active="true"] {{ border: 1px solid {CLR_INFO_EDGE}; }}
 QFrame#plain {{ background: transparent; border: none; }}
 
 QLabel#cardTitle {{ font-size: 14px; font-weight: 600; }}
-QLabel#cardSub {{ color: {CLR_MUTED}; font-size: 11px; }}
+QLabel#cardSub {{ color: {CLR_DIM}; font-size: 11px; }}
 QLabel#cardHint {{ color: {CLR_DIM}; }}
-QLabel#sectionTitle {{ color: {CLR_MUTED}; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; }}
+QLabel#sectionTitle {{ color: {CLR_DIM}; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; }}
 QLabel#brand {{ font-size: 13px; font-weight: 700; letter-spacing: 0.3px; }}
 QLabel#clock {{
     color: {CLR_TEXT}; font-size: 20px; font-weight: 500;
     font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
 }}
-QLabel#timecode {{ color: {CLR_MUTED}; font-family: "Consolas", monospace; font-size: 11px; }}
-QLabel#keyHint {{ color: {CLR_MUTED}; font-size: 11px; }}
+QLabel#timecode {{ color: {CLR_DIM}; font-family: "Consolas", monospace; font-size: 12px; }}
+QLabel#keyHint {{ color: {CLR_DIM}; font-size: 11px; }}
 
-QLabel#badgeLive, QLabel#badgeOff {{
+QLabel#badgeLive, QLabel#badgeOff, QLabel#badgeReady {{
     font-size: 10px; font-weight: 700; letter-spacing: 0.4px;
     padding: 3px 9px; border-radius: 9px;
 }}
 QLabel#badgeLive {{ color: {CLR_OK}; background: rgba(76, 187, 131, 0.12); border: none; }}
 QLabel#badgeOff {{ color: {CLR_MUTED}; background: rgba(108, 116, 132, 0.12); border: none; }}
+QLabel#badgeReady {{ color: {CLR_DIM}; background: rgba(180, 188, 203, 0.10); border: none; }}
 
-QFrame#dropZone {{ background: {CLR_WELL}; border: 1px dashed {CLR_EDGE_HI}; border-radius: 6px; }}
-QFrame#dropZone[dragActive="true"] {{ background: {CLR_ACCENT_SOFT}; border: 1px dashed {CLR_ACCENT}; }}
+QFrame#dropZone {{ background: {CLR_WELL}; border: 1px solid {CLR_EDGE}; border-radius: 8px; }}
+QFrame#dropZone[dragActive="true"] {{ background: {CLR_INFO_SOFT}; border: 1px dashed {CLR_INFO}; }}
 
 /* -- buttons -------------------------------------------------------------- */
 QPushButton, QToolButton {{
@@ -802,6 +824,20 @@ QPushButton#ghost:disabled {{ background: transparent; border-color: transparent
 QPushButton#transport {{ font-size: 15px; font-weight: 600; padding: 9px 0px; }}
 QFrame#segment {{ background: {CLR_INPUT}; border: 1px solid {CLR_EDGE}; border-radius: 6px; }}
 QPushButton#segmentButton {{ background: transparent; border: none; border-radius: 4px; padding: 5px 0px; }}
+/* the live cards' transport: finger-sized, Stop apart and red, toggles in blue */
+QPushButton#transportButton {{
+    background: {CLR_RAISED}; border: 1px solid {CLR_EDGE_HI}; border-radius: 6px; padding: 0px; min-height: 38px;
+}}
+QPushButton#transportButton:hover {{ background: {CLR_HOVER}; }}
+QPushButton#transportButton:checked {{ background: {CLR_INFO_SOFT}; border-color: {CLR_INFO_EDGE}; }}
+QPushButton#stopButton {{
+    background: rgba(223, 93, 88, 0.08); border: 1px solid rgba(223, 93, 88, 0.38); border-radius: 6px;
+    padding: 0px; min-height: 38px;
+}}
+QPushButton#stopButton:hover {{ background: rgba(223, 93, 88, 0.18); }}
+QPushButton#danger[armed="true"] {{ background: {CLR_DANGER}; color: #ffffff; border-color: {CLR_DANGER}; }}
+QFrame#masterOutput {{ background: {CLR_RAISED}; border: 1px solid {CLR_EDGE_HI}; border-radius: 8px; }}
+QFrame#marqueeBar {{ background: {CLR_CARD}; border: 1px solid {CLR_EDGE}; border-radius: 8px; }}
 QPushButton#segmentButton:hover {{ background: {CLR_HOVER}; }}
 QPushButton#segmentButton:pressed {{ background: {CLR_WELL}; }}
 QPushButton#healthChip {{
@@ -844,7 +880,9 @@ QListWidget {{
 }}
 QListWidget::item {{ padding: 6px 8px; border-radius: 5px; color: {CLR_DIM}; }}
 QListWidget::item:hover {{ background: {CLR_HOVER}; color: {CLR_TEXT}; }}
-QListWidget::item:selected {{ background: {CLR_ACCENT_SOFT}; color: {CLR_TEXT}; border: none; }}
+QListWidget::item:selected {{ background: {CLR_INFO_SOFT}; color: {CLR_TEXT}; border: none; }}
+QListWidget#playlist {{ background: {CLR_WELL}; border: 1px solid {CLR_EDGE}; border-radius: 6px; padding: 3px; }}
+QListWidget#playlist::item {{ padding: 0px; border-radius: 5px; }}
 
 QListWidget#settingsNav {{ background: transparent; border: none; padding: 0px; }}
 QListWidget#settingsNav::item {{ padding: 10px 12px; margin: 1px 0px; border-radius: 5px; color: {CLR_DIM}; }}
@@ -853,15 +891,15 @@ QListWidget#settingsNav::item:selected {{ background: {CLR_RAISED}; color: {CLR_
 
 QSlider::groove:horizontal {{ height: 4px; background: {CLR_LINE}; border-radius: 2px; }}
 QSlider::handle:horizontal {{
-    background: {CLR_ACCENT}; width: 8px; height: 8px; margin: -6px 0; border-radius: 8px;
+    background: {CLR_TEXT}; width: 8px; height: 8px; margin: -6px 0; border-radius: 8px;
     border: 4px solid #39404e;
 }}
-QSlider::handle:horizontal:hover {{ background: #e0b85e; border-width: 3px; width: 10px; height: 10px; }}
-QSlider::sub-page:horizontal {{ background: #8d96a8; border-radius: 2px; }}
+QSlider::handle:horizontal:hover {{ background: #ffffff; border-width: 3px; width: 10px; height: 10px; }}
+QSlider::sub-page:horizontal {{ background: {CLR_INFO}; border-radius: 2px; }}
 QSlider::groove:horizontal:disabled {{ background: {CLR_EDGE_SOFT}; }}
 QSlider::sub-page:horizontal:disabled {{ background: #3a404d; }}
 QSlider#scrub::groove:horizontal {{ height: 3px; background: {CLR_LINE}; border-radius: 2px; }}
-QSlider#scrub::sub-page:horizontal {{ background: {CLR_ACCENT}; border-radius: 2px; }}
+QSlider#scrub::sub-page:horizontal {{ background: {CLR_INFO}; border-radius: 2px; }}
 QSlider#scrub::handle:horizontal {{
     background: transparent; border: none; width: 10px; margin: -4px 0; border-radius: 5px;
 }}
@@ -882,22 +920,22 @@ QCheckBox::indicator:checked:disabled {{ background: #3a404d; border-color: {CLR
 QFrame#cuePad {{ background: {CLR_RAISED}; border: 1px solid {CLR_EDGE}; border-radius: 8px; }}
 QFrame#cuePad[filled="false"] {{ background: transparent; border: 1px dashed {CLR_EDGE_HI}; }}
 QFrame#cuePad[filled="true"]:hover {{ border-color: {CLR_EDGE_HI}; }}
-QFrame#cuePad[playing="true"] {{ background: rgba(76, 187, 131, 0.12); border: 1px solid rgba(76, 187, 131, 0.5); }}
-QFrame#cuePad[paused="true"] {{ background: {CLR_ACCENT_SOFT}; border: 1px solid rgba(214, 173, 82, 0.45); }}
+QFrame#cuePad[playing="true"] {{ background: {CLR_INFO_SOFT}; border: 1px solid {CLR_INFO_EDGE}; }}
+QFrame#cuePad[paused="true"] {{ background: {CLR_RAISED}; border: 1px solid {CLR_DIM}; }}
 QLabel#cueKey {{ color: {CLR_MUTED}; font-size: 10px; font-weight: 700; }}
-QFrame#cuePad[playing="true"] QLabel#cueKey {{ color: {CLR_OK}; }}
-QFrame#cuePad[paused="true"] QLabel#cueKey {{ color: {CLR_ACCENT}; }}
+QFrame#cuePad[playing="true"] QLabel#cueKey {{ color: {CLR_INFO}; }}
+QFrame#cuePad[paused="true"] QLabel#cueKey {{ color: {CLR_DIM}; }}
 QLabel#cueName {{ font-size: 12px; font-weight: 500; }}
 QFrame#cuePad[filled="false"] QLabel#cueName {{ color: #4a5264; }}
 QFrame#cueCard {{ background: {CLR_CARD}; border: 1px solid {CLR_EDGE_HI}; border-radius: 12px; }}
 QLabel#cueCardKey {{ background: {CLR_RAISED}; color: {CLR_DIM}; border-radius: 6px; padding: 3px 7px;
     font-size: 11px; font-weight: 700; }}
-QLabel#cueCardKey[state="playing"] {{ background: rgba(76, 187, 131, 0.18); color: {CLR_OK}; }}
-QLabel#cueCardKey[state="paused"] {{ background: {CLR_ACCENT_SOFT}; color: {CLR_ACCENT}; }}
+QLabel#cueCardKey[state="playing"] {{ background: {CLR_INFO_SOFT}; color: {CLR_INFO}; }}
+QLabel#cueCardKey[state="paused"] {{ background: {CLR_RAISED}; color: {CLR_DIM}; }}
 QLabel#cueCardName {{ font-size: 13px; font-weight: 600; }}
 QLabel#cueCardLevel {{ color: {CLR_DIM}; font-size: 12px; font-weight: 600; }}
 QSlider#cueLevel::groove:horizontal {{ height: 4px; background: {CLR_LINE}; border-radius: 2px; }}
-QSlider#cueLevel::sub-page:horizontal {{ background: {CLR_OK}; border-radius: 2px; }}
+QSlider#cueLevel::sub-page:horizontal {{ background: {CLR_INFO}; border-radius: 2px; }}
 QSlider#cueLevel::handle:horizontal {{ background: {CLR_TEXT}; width: 14px; height: 14px; margin: -5px 0;
     border-radius: 7px; }}
 QSlider#cueLevel:disabled::sub-page:horizontal {{ background: {CLR_EDGE_HI}; }}
@@ -909,8 +947,8 @@ QPushButton#miniScreen:checked {{ background: {CLR_ACCENT_SOFT}; color: {CLR_TEX
 QPushButton#miniScreen[live="true"] {{ color: {CLR_OK}; }}
 QLabel#miniNow {{ color: {CLR_DIM}; font-size: 12px; }}
 QPushButton#miniCue {{ padding: 7px 0px; font-size: 11px; font-weight: 600; color: {CLR_DIM}; }}
-QPushButton#miniCue[playing="true"] {{ background: rgba(76, 187, 131, 0.16); color: {CLR_OK}; border-color: rgba(76, 187, 131, 0.45); }}
-QPushButton#miniCue[paused="true"] {{ background: {CLR_ACCENT_SOFT}; color: {CLR_ACCENT}; border-color: rgba(214, 173, 82, 0.45); }}
+QPushButton#miniCue[playing="true"] {{ background: {CLR_INFO_SOFT}; color: {CLR_INFO}; border-color: {CLR_INFO_EDGE}; }}
+QPushButton#miniCue[paused="true"] {{ background: {CLR_RAISED}; color: {CLR_DIM}; border-color: {CLR_DIM}; }}
 
 /* -- SETUP / SHOW, TAKE --------------------------------------------------- */
 QFrame#modeSwitch {{ background: {CLR_WELL}; border: 1px solid {CLR_EDGE}; border-radius: 6px; }}
@@ -927,7 +965,7 @@ QMenu::item {{ padding: 7px 22px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {CLR_HOVER}; }}
 QMenu::separator {{ height: 1px; background: {CLR_EDGE}; margin: 4px 6px; }}
 QDialog {{ background: {CLR_BG}; }}
-QStatusBar {{ background: transparent; color: {CLR_MUTED}; border: none; }}
+QStatusBar {{ background: transparent; color: {CLR_DIM}; border: none; }}
 QStatusBar::item {{ border: none; }}
 QToolTip {{
     background: {CLR_RAISED}; color: {CLR_TEXT};

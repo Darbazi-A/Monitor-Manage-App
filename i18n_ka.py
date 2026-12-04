@@ -213,6 +213,17 @@ KA = {
     "Names on screen": "სახელები ეკრანზე",
     "Slides (while on screen)": "სლაიდები (ეკრანზე ყოფნისას)",
     "muted": "დადუმებული",
+    "LIVE": "ეთერში",
+    "On the screen now": "ახლა ეკრანზეა",
+    "PLAYING": "უკრავს",
+    "image": "სურათი",
+    "  Click again: BLACKOUT": "  კიდევ ერთხელ: ჩაბნელება",
+    "Clear every stage screen to black - click twice to confirm  (B: at once)":
+        "სცენის ყველა ეკრანის ჩაბნელება - დასადასტურებლად ორჯერ დააჭირეთ  (B: მაშინვე)",
+    "MASTER OUTPUT": "მთავარი გამოსავალი",
+    "  Click again: STOP": "  კიდევ ერთხელ: შეჩერება",
+    "Fade out and rewind every cue - click twice to confirm  (Ctrl+Space: at once)":
+        "ყველა ხმის მიქრობა და დასაწყისზე დაბრუნება - დასადასტურებლად ორჯერ დააჭირეთ  (Ctrl+Space: მაშინვე)",
     "The mouse stays on this monitor - it cannot wander onto the stage screens.":
         "მაუსი ამ მონიტორზე რჩება - სცენის ეკრანებზე ვეღარ გადავა.",
     "The mouse can go onto every screen again.": "მაუსი ისევ ყველა ეკრანზე გადადის.",

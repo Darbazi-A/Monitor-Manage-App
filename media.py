@@ -465,6 +465,7 @@ class VideoThumbnailer(QObject):
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self._cache: Dict[str, QPixmap] = {}
+        self._durations: Dict[str, int] = {}     # milliseconds, learnt on the way to a frame
         self._failures: set = set()
         self._queue: List[str] = []
         self._current: Optional[str] = None
@@ -484,6 +485,10 @@ class VideoThumbnailer(QObject):
 
     def cached(self, path: str) -> Optional[QPixmap]:
         return self._cache.get(path)
+
+    def duration(self, path: str) -> int:
+        """How long a clip runs (ms), once its picture has been taken; 0 until then."""
+        return self._durations.get(path, 0)
 
     def is_suspect(self, path: str) -> bool:
         """True once a frame grab has failed for this file."""
@@ -525,6 +530,8 @@ class VideoThumbnailer(QObject):
         if status in ready_states:
             self._started = True
             duration = self._player.duration()
+            if duration > 0:
+                self._durations[self._current] = duration
             self._player.setPosition(min(self.SEEK_MS, max(0, duration // 3)))
             self._player.play()
 
