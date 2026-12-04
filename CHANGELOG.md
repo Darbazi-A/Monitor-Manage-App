@@ -3,7 +3,7 @@
 Every version of Stage Display Controller. The installer for each is on the
 [Releases](../../releases) page.
 
-## 1.5.0 — draft · A desk made for the dark
+## 1.5.0 — 2026-12-04 · A desk made for the dark
 
 - **Colours that mean one thing each.** Green only for LIVE, red only for Stop and BLACKOUT;
   positions, levels and the file on a screen in a calm blue. Hints and times brighter, to read
